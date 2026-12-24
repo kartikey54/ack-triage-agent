@@ -6,7 +6,7 @@ A small agent reads one HL7 v2 lab message and builds the acknowledgment (ACK) t
 
 My first version did exactly that. Sentry Agent Tracing showed me why, and showed me where the tokens went.
 
-Demo video: https://youtu.be/ib7KZPlwZEY
+Demo video: https://youtu.be/n_YtQVl6i5A
 
 ## What happened
 
