@@ -6,7 +6,7 @@ A small agent reads one HL7 v2 lab message and builds the acknowledgment (ACK) t
 
 My first version did exactly that. Sentry Agent Tracing showed me why, and showed me where the tokens went.
 
-Demo video (1:40): https://youtu.be/ib7KZPlwZEY
+Demo video: https://youtu.be/ib7KZPlwZEY
 
 ## What happened
 
@@ -15,7 +15,29 @@ Demo video (1:40): https://youtu.be/ib7KZPlwZEY
 - **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
 - **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
 
-## What the traces look like
+## What the traces look like in Sentry
+
+The v1 `build_ack` span in Sentry's trace view. The output ends with `code: "AA"` next to `codeFromChecks: "AE"`:
+
+![v1 build_ack span output in Sentry](docs/screens/ui-v1-build-ack-output.png)
+
+The v2 trace: `get_faults` first, then `build_ack` with `code: "AE"`, 5.96 s in all:
+
+![v2 trace in Sentry](docs/screens/ui-v2-trace.png)
+
+The Agents dashboard, one row per run. The v3 loop `9a886b0d` has 6 errors and 10.3K tokens:
+
+![Sentry Agents dashboard](docs/screens/ui-agents-overview.png)
+
+The v3 loop trace, with the refused `build_ack` spans and the linked issue:
+
+![v3 loop trace in Sentry](docs/screens/ui-v3-loop-trace.png)
+
+The guard errors in Issues:
+
+![Sentry Issues](docs/screens/ui-issues.png)
+
+### Charts drawn from the same spans
 
 These charts are drawn from the spans Sentry stored for my 14 traced runs, read back through Sentry's spans API (`/api/0/organizations/<org>/events/?dataset=spans`). The raw dump is in `docs/sentry-spans.json`. `tools/figures.py` redraws every chart from it.
 
