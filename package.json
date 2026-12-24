@@ -1,14 +1,17 @@
 {
   "name": "ack-triage-agent",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "HL7 v2 ACK triage agent traced with Sentry Agent Tracing",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js",
+    "v1": "VERSION=v1 node agent.mjs",
+    "v2": "VERSION=v2 node agent.mjs",
+    "v3": "VERSION=v3 node agent.mjs",
+    "v4": "VERSION=v4 node agent.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@sentry/node": "^11.27.0",

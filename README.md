@@ -1,17 +1,49 @@
 # ack-triage-agent
 
-A small agent that checks one HL7 v2 message and builds the acknowledgment (ACK) that goes back to the sender. Every model call, tool call and token count goes to Sentry Agent Tracing.
+A small agent reads one HL7 v2 lab message and builds the acknowledgment (ACK) that goes back to the sender.
 
-`VERSION=v1` is the first build. It sent `AA` (accepted) for a message with a bad date of birth, and it re-sent the whole desk state on every turn. `VERSION=v2` is the fix the Sentry traces pointed to: it returns `AE` with the real fault and uses about 63% fewer input tokens.
+`AA` means "accepted". `AE` means "the message has an error". Sending `AA` for a broken message is a quiet, real bug: the sender thinks the result arrived fine.
+
+My first version did exactly that. Sentry Agent Tracing showed me why, and showed me where the tokens went.
+
+## What happened
+
+- **v1** sent `AA` for a message with a bad date of birth in 3 of 4 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
+- **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about 63% fewer input tokens.
+- **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
+- **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  U[run.sh v1..v4] --> A["invoke_agent ack_triage<br/>(gen_ai.invoke_agent span)"]
+  A -->|chat, tokens| M["qwen2.5:3b via Ollama<br/>(instrumentOpenAiClient)"]
+  A -->|tool calls| T["get_state / get_faults /<br/>inspect_segment / build_ack<br/>(gen_ai.execute_tool spans)"]
+  T --> D["HL7 desk engine<br/>(lib/desk.js)"]
+  T -. v3, v4 .-> G[ACK guard]
+  A --> S[(Sentry: AI Agents,<br/>traces, issues)]
+```
+
+- `agent.mjs` is the agent loop. `Sentry.instrumentOpenAiClient` records every model call with token counts. The agent run and each tool call get their own `gen_ai.*` span, with tool input and output as attributes.
+- `lib/tools.js` holds the four tools, the v1 bloat and the guard.
+- `lib/desk.js` and `lib/vendor/` are the HL7 engine from my open source project [Wardline](https://github.com/kartikey54/wardline) (MIT).
 
 ## Run it
 
+You need Node 20 or newer, a Sentry project DSN (the free Developer plan includes Agent Tracing) and any OpenAI-compatible endpoint. I used Ollama with `qwen2.5:3b`.
+
 ```sh
 npm install
-SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:3b ./run.sh v1
-SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:3b ./run.sh v2
+npm test
+export SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:3b
+./run.sh v1   # then v2, v3, v4
 ```
 
-Any OpenAI-compatible endpoint works. The test message is synthetic; there is no real patient data here.
+Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Dashboards, then AI Agents, and filter by release `ack-triage-agent@v1` and so on.
 
-The HL7 engine in `lib/` comes from [Wardline](https://github.com/kartikey54/wardline) (MIT).
+The test message is synthetic. There is no real patient data here.
+
+## License
+
+MIT

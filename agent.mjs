@@ -1,9 +1,9 @@
 // Interface-desk triage agent: an LLM that checks an HL7 v2 message and drafts the ACK.
 // Every model call, tool call and token count is sent to Sentry Agent Tracing.
-// VERSION=v1 is the first naive build, VERSION=v2 has the fixes found in the traces.
+// VERSION=v1 is the first naive build, v2 has the fixes found in the traces, v3 adds a guard, v4 makes the guard's refusal actionable.
 import * as Sentry from "@sentry/node";
 import OpenAI from "openai";
-import { Desk } from "./lib/desk.js";
+import { makeTools, newDesk } from "./lib/tools.js";
 
 const VERSION = process.env.VERSION || "v2";
 const MODEL = process.env.MODEL || "gpt-oss:20b";
@@ -24,34 +24,19 @@ const client = Sentry.instrumentOpenAiClient(
   { recordInputs: true, recordOutputs: true },
 );
 
-const desk = new Desk();
-desk.loadSample(SAMPLE);
-
-// v1 returned the whole desk state (sample list, shield report, workspace) from every tool.
-// v2 returns only what each question needs.
-const TOOLS = {
-  get_state: { desc: "Show the desk state: workspace, samples, shield.", args: {}, run: () => desk.state() },
-  get_faults: { desc: "List validation faults found in the message.", args: {}, run: () => desk.faults() },
-  inspect_segment: {
-    desc: "Inspect one segment, e.g. PID.",
-    args: { segment: { type: "string" } },
-    run: ({ segment }) => desk.forModel(desk.inspect(segment)),
-  },
-  build_ack: {
-    desc: "Build the acknowledgment. code auto picks AA/AE/AR.",
-    args: { code: { type: "string" } },
-    run: ({ code }) => desk.forModel(desk.buildAck({ code: code || "auto" })),
-  },
-};
-
-const tools = Object.entries(TOOLS).map(([name, t]) => ({
-  type: "function",
-  function: {
-    name,
-    description: t.desc,
-    parameters: { type: "object", properties: t.args, required: Object.keys(t.args) },
-  },
-}));
+const desk = newDesk(SAMPLE);
+// v1: first build, whole desk state on every tool result.
+// v2: the fix the traces pointed to (better prompt, slim results).
+// v3: v1's prompt put back on purpose, slim results, plus a guard in build_ack,
+//     to prove the guard holds even when the prompt is wrong.
+// v4: same as v3, but the guard's refusal tells the model what to do next
+//     (v3 traces showed the model retrying the same refused call until the turn cap).
+const { defs: tools, call } = makeTools(desk, {
+  bloat: VERSION === "v1",
+  guard: VERSION === "v3" || VERSION === "v4",
+  hint: VERSION === "v4",
+});
+const log = (...a) => console.error(`[${VERSION}]`, ...a);
 
 function callTool(name, rawArgs) {
   return Sentry.startSpan(
@@ -67,18 +52,15 @@ function callTool(name, rawArgs) {
     (span) => {
       let out;
       try {
-        const args = rawArgs ? JSON.parse(rawArgs) : {};
-        const tool = TOOLS[name];
-        if (!tool) throw new Error(`unknown tool ${name}`);
-        let res = tool.run(args);
-        if (VERSION === "v1" && name !== "get_state") res = { ...res, _desk: desk.state() };
-        out = JSON.stringify(res);
+        out = call(name, rawArgs);
       } catch (e) {
+        span.setStatus({ code: 2, message: e.name === "AckGuardError" ? "ack_guard" : "internal_error" });
         Sentry.captureException(e);
         out = JSON.stringify({ error: String(e.message || e) });
       }
       span.setAttribute("gen_ai.tool.output", out.slice(0, 4000));
       span.setAttribute("tool.output_chars", out.length);
+      log(`tool ${name}(${rawArgs || ""}) -> ${out.length} chars${out.startsWith('{"error"') ? " ERROR " + out.slice(10, 90) : ""}`);
       return out;
     },
   );
@@ -107,14 +89,16 @@ export async function run() {
     },
     async (span) => {
       const messages = [
-        { role: "system", content: VERSION === "v1" ? SYSTEM_V1 : SYSTEM_V2 },
+        { role: "system", content: VERSION === "v2" ? SYSTEM_V2 : SYSTEM_V1 },
         { role: "user", content: "Triage the loaded message and give me the ACK." },
       ];
       let turns = 0;
       let answer = "";
       for (; turns < MAX_TURNS; turns++) {
+        const t = Date.now();
         const r = await client.chat.completions.create({ model: MODEL, messages, tools });
         const m = r.choices[0].message;
+        log(`chat ${MODEL}: ${r.usage?.prompt_tokens} in, ${r.usage?.completion_tokens} out, ${((Date.now() - t) / 1000).toFixed(1)} s`);
         messages.push(m);
         if (!m.tool_calls?.length) { answer = m.content || ""; break; }
         for (const c of m.tool_calls) {
