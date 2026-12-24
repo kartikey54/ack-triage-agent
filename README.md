@@ -66,7 +66,7 @@ flowchart LR
   A -->|tool calls| T["get_state / get_faults /<br/>inspect_segment / build_ack<br/>(gen_ai.execute_tool spans)"]
   T --> D["HL7 desk engine<br/>(lib/desk.js)"]
   T -. v3, v4 .-> G[ACK guard]
-  A --> S[(Sentry: AI Agents,<br/>traces, issues)]
+  A --> S[(Sentry: Agents,<br/>traces, issues)]
 ```
 
 - `agent.mjs` is the agent loop. `Sentry.instrumentOpenAiClient` records every model call with token counts. The agent run and each tool call get their own `gen_ai.*` span, with tool input and output as attributes.
@@ -84,7 +84,7 @@ export SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:
 ./run.sh v1   # then v2, v3, v4
 ```
 
-Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Dashboards, then AI Agents, and filter by release `ack-triage-agent@v1` and so on.
+Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Explore, then Agents, for one row per run; open any trace and filter by release `ack-triage-agent@v1` and so on.
 
 To redraw the charts from the dump: `pip install matplotlib && python tools/figures.py docs/sentry-spans.json docs/screens`.
 
