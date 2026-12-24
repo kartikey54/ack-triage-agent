@@ -6,12 +6,34 @@ A small agent reads one HL7 v2 lab message and builds the acknowledgment (ACK) t
 
 My first version did exactly that. Sentry Agent Tracing showed me why, and showed me where the tokens went.
 
+Demo video (1:44): https://youtu.be/rtRr0E7vjPU
+
 ## What happened
 
 - **v1** sent `AA` for a message with a bad date of birth in 4 of 5 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
 - **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about 63% fewer input tokens.
 - **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
 - **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
+
+## What the traces look like
+
+These charts are drawn from the spans Sentry stored for my 14 traced runs, read back through Sentry's spans API (`/api/0/organizations/<org>/events/?dataset=spans`). The raw dump is in `docs/sentry-spans.json`. `tools/figures.py` redraws every chart from it.
+
+v1 against v2 on the same time scale. v1 sends `AA` while the checks found `AE`, and its last model call takes 70 seconds:
+
+![v1 and v2 traces](docs/screens/fig-v1-v2-trace.png)
+
+Input tokens per model call. v1 climbs to about 2,080 on its third call. v2 stays under 600:
+
+![input tokens per call](docs/screens/fig-tokens-per-call.png)
+
+The v3 loop: the guard refuses `build_ack AA` six times and the run ends with no ACK:
+
+![v3 loop](docs/screens/fig-v3-loop.png)
+
+Every run, the ACK it sent, and its input tokens:
+
+![all runs](docs/screens/fig-all-runs.png)
 
 ## How it fits together
 
@@ -41,6 +63,8 @@ export SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:
 ```
 
 Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Dashboards, then AI Agents, and filter by release `ack-triage-agent@v1` and so on.
+
+To redraw the charts from the dump: `pip install matplotlib && python tools/figures.py docs/sentry-spans.json docs/screens`.
 
 The test message is synthetic. There is no real patient data here.
 
