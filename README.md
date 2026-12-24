@@ -8,7 +8,7 @@ My first version did exactly that. Sentry Agent Tracing showed me why, and showe
 
 ## What happened
 
-- **v1** sent `AA` for a message with a bad date of birth in 3 of 4 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
+- **v1** sent `AA` for a message with a bad date of birth in 4 of 5 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
 - **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about 63% fewer input tokens.
 - **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
 - **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
