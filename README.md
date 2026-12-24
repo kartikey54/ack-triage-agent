@@ -12,7 +12,7 @@ Demo video: https://youtu.be/n_YtQVl6i5A
 
 - **v1** sent `AA` for a message with a bad date of birth in 4 of 5 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
 - **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about two thirds fewer input tokens (66% on the per-run averages).
-- **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
+- **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. In Sentry, the Agents dashboard counts 6 errors for that run, and each refused `build_ack` span has status error.
 - **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
 
 ## What the traces look like in Sentry
@@ -71,11 +71,11 @@ flowchart LR
 
 - `agent.mjs` is the agent loop. `Sentry.instrumentOpenAiClient` records every model call with token counts. The agent run and each tool call get their own `gen_ai.*` span, with tool input and output as attributes.
 - `lib/tools.js` holds the four tools, the v1 bloat and the guard.
-- `lib/desk.js` and `lib/vendor/` are the HL7 engine from my open source project [Wardline](https://github.com/kartikey54/wardline) (MIT).
+- Everything in `lib/` except `tools.js` is copied unchanged from `site/lib/` in my open source project [Wardline](https://github.com/kartikey54/wardline) (MIT): the HL7 engine (`desk.js`, `vendor/`), the identifier shield (`shield.js`, `phi/`), the reference tables and the synthetic samples.
 
 ## Run it
 
-You need Node 20 or newer, a Sentry project DSN (the free Developer plan includes Agent Tracing) and any OpenAI-compatible endpoint. I used Ollama with `qwen2.5:3b`.
+You need Node 22.12 or newer, a Sentry project DSN (the free Developer plan includes Agent Tracing) and any OpenAI-compatible endpoint. I used Ollama with `qwen2.5:3b`.
 
 ```sh
 npm install
@@ -84,7 +84,7 @@ export SENTRY_DSN=<your dsn> OLLAMA_URL=http://127.0.0.1:11434/v1 MODEL=qwen2.5:
 ./run.sh v1   # then v2, v3, v4
 ```
 
-Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Explore, then Agents, for one row per run; open any trace and filter by release `ack-triage-agent@v1` and so on.
+Each run prints its model and tool calls as they happen, then a JSON summary. In Sentry, open Explore, then Agents, for one row per run; every trace carries its release, `ack-triage-agent@v1` and so on.
 
 To redraw the charts from the dump: `pip install matplotlib && python tools/figures.py docs/sentry-spans.json docs/screens`.
 
