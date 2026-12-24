@@ -6,12 +6,12 @@ A small agent reads one HL7 v2 lab message and builds the acknowledgment (ACK) t
 
 My first version did exactly that. Sentry Agent Tracing showed me why, and showed me where the tokens went.
 
-Demo video (1:44): https://youtu.be/rtRr0E7vjPU
+Demo video (1:40): https://youtu.be/ib7KZPlwZEY
 
 ## What happened
 
 - **v1** sent `AA` for a message with a bad date of birth in 4 of 5 runs. The `build_ack` span shows `"code":"AA"` right next to `"codeFromChecks":"AE"`. The engine knew. The model overrode it. v1 also re-sent the whole desk state with every tool result, so input tokens per call climbed from 308 to about 2,080.
-- **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about 63% fewer input tokens.
+- **v2** fixes the prompt and slims the tool results. It returned `AE` in 4 of 4 runs with about two thirds fewer input tokens (66% on the per-run averages).
 - **v3** puts v1's bad prompt back on purpose and adds a guard: `build_ack` refuses a code weaker than the checks found. No wrong ACK got through. But in one run the model retried the same refused call 6 times until the turn cap. Sentry showed it as a row of red tool spans.
 - **v4** makes the refusal say what to do next. No more loops to the cap. A 3B model still gives up sometimes, so the real fix stays the v2 prompt and tools, with the guard as a safety net.
 
